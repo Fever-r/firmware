@@ -1,0 +1,12 @@
+config BR2_PACKAGE_WS03_USERLAND
+	bool "ws03-userland"
+	depends on BR2_PACKAGE_ANYKA_OSDRV_AK3918AV130
+	help
+	  Yoton WS03 userland built from source: ak_rtsp (RTSP/H.264 streamer),
+	  ws03-ctrl, ws03-onvif, and the small web panel. smolrtsp and its
+	  header-only libraries are downloaded at build time (all MIT).
+
+	  Does not ship a sensor module, ISP tuning, ak_saradc or ak_pwm_char.
+	  See PLACEHOLDERS.md.
+
+	  https://openipc.org

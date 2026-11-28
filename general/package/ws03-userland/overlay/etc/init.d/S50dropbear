@@ -1,0 +1,48 @@
+#!/bin/sh
+# WS03 overlay: stock OpenIPC script minus "-B". With -B dropbear accepts a BLANK password, so an
+# unclaimed camera (empty root password) was a network root login. Without it root can log in over
+# SSH only after a root password has been set (serial: passwd root).
+
+DAEMON="dropbear"
+PIDFILE="/var/run/$DAEMON.pid"
+DAEMON_ARGS="-R -k -p 22 -K 300"
+
+
+start() {
+	echo -n "Starting $DAEMON: "
+	umask 077
+	start-stop-daemon -S -q -p "$PIDFILE" -x "$DAEMON" -- $DAEMON_ARGS
+	if [ $? -eq 0 ]; then
+		echo "OK"
+	else
+		echo "FAIL"
+	fi
+}
+
+stop() {
+	echo -n "Stopping $DAEMON: "
+	start-stop-daemon -K -q -p "$PIDFILE" -x "$DAEMON"
+	if [ $? -eq 0 ]; then
+		rm -f "$PIDFILE"
+		echo "OK"
+	else
+		echo "FAIL"
+	fi
+}
+
+case "$1" in
+	start|stop)
+		$1
+		;;
+
+	restart|reload)
+		stop
+		sleep 1
+		start
+		;;
+
+	*)
+		echo "Usage: $0 {start|stop|restart|reload}"
+		exit 1
+		;;
+esac

@@ -1,0 +1,183 @@
+#!/bin/sh
+# /etc/init.d/S95ws03 - Master WS03 OpenIPC userland supervisor
+#
+# Wi-Fi policy (stage 6h, finished-product loop; no access-point mode):
+#   - Saved network is /etc/wpa_supplicant.conf. It may be baked into the image
+#     at build time (no SD card), or copied from SD /ws03wifi.conf on first boot
+#     onto the jffs2 rootfs_data overlay. A baked file is hidden by the 8 s wipe
+#     (overlay whiteout); the next boot then reads the SD card if one is present.
+#   - If that file already has an ssid (baked, or saved on the overlay), join it
+#     and do not read the SD card.
+#   - If it does not (first boot with nothing baked, or after the 8 s wipe),
+#     copy SD /ws03wifi.conf into flash, then join. The SD file is left in place.
+#   - WebUI Save (wifi.cgi) rewrites the file, then runs "S95ws03 wifi-apply" to rejoin at once.
+#   - Reset button (ws03-buttond): release at 3-5 s reboots and keeps flash;
+#     hold >= 8 s deletes the flash file and reboots, so this script reads SD.
+#
+# SD file (wpa_supplicant format, plain password, FAT32 root):
+#   ctrl_interface=/var/run/wpa_supplicant
+#   network={
+#       ssid="MySSID"
+#       scan_ssid=1
+#       psk="MyPassword"
+#   }
+#
+# The Wi-Fi driver is loaded by OpenIPC's own S40network: S35modules loads
+# ak_hcd (USB host) first, and the profile's /etc/ws03.env (fw_env.config
+# points at it, never at flash) sets wlandev=atbm606x-generic-usb, which
+# /etc/wireless/usb turns into modprobe atbm606x_wifi_usb.
+#
+# PTZ / aux I/O / HTTPD / ONVIF are started once wlan0 exists, and ak_rtsp is
+# supervised in a restart loop.
+
+SDDEV=/dev/mmcblk0p1
+SDWIFI=ws03wifi.conf
+LOG=/tmp/ws03.log
+RTSPLOG=/tmp/ak_rtsp.log
+SUPPID=/var/run/ws03_rtsp_sup.pid
+
+# A line that starts with ssid= (not scan_ssid= / bssid=).
+has_ssid() { [ -s "$1" ] && grep -q '^[[:space:]]*ssid=' "$1"; }
+
+# One-time import of SD card Wi-Fi config into flash (/etc/wpa_supplicant.conf).
+import_sd_wifi() {
+    local i f=""
+    for i in 1 2 3 4 5 6 7 8 9 10; do
+        [ -r /mnt/mmcblk0p1/$SDWIFI ] && { f=/mnt/mmcblk0p1/$SDWIFI; break; }
+        sleep 1
+    done
+    if [ -z "$f" ]; then
+        mkdir -p /tmp/sd
+        mount -t vfat -o ro "$SDDEV" /tmp/sd 2>/dev/null
+        [ -r /tmp/sd/$SDWIFI ] && f=/tmp/sd/$SDWIFI
+    fi
+    if [ -n "$f" ] && has_ssid "$f"; then
+        umask 077
+        if cp "$f" /etc/wpa_supplicant.conf && chmod 600 /etc/wpa_supplicant.conf && sync; then
+            echo "ws03: imported Wi-Fi from SD into flash" >> "$LOG"
+            return 0
+        fi
+        rm -f /etc/wpa_supplicant.conf
+        echo "ws03: copy of $SDWIFI into flash FAILED (partial file removed)" >> "$LOG"
+        return 1
+    fi
+    echo "ws03: no ws03wifi.conf on the SD card" >> "$LOG"
+    return 1
+}
+
+start_sta() {
+    local wf=""
+    has_ssid /etc/wpa_supplicant.conf && wf=/etc/wpa_supplicant.conf
+    [ -z "$wf" ] && import_sd_wifi && has_ssid /etc/wpa_supplicant.conf && wf=/etc/wpa_supplicant.conf
+    [ -z "$wf" ] && return 1
+    umask 077
+    { grep -q '^ctrl_interface=' "$wf" || echo "ctrl_interface=/var/run/wpa_supplicant"; cat "$wf"; } > /tmp/wpa.conf
+    chmod 600 /tmp/wpa.conf
+    ifconfig wlan0 up
+    wpa_supplicant -B -D nl80211 -i wlan0 -c /tmp/wpa.conf
+    udhcpc -i wlan0 -b -t 10 -T 2 -x hostname:ws03
+    return 0
+}
+
+# Rejoin with the file just saved by the WebUI (wifi.cgi). start_sta re-reads /etc/wpa_supplicant.conf.
+wifi_apply() {
+    killall udhcpc wpa_supplicant 2>/dev/null
+    sleep 1
+    start_sta
+    echo "ws03: Wi-Fi re-applied from saved config" >> "$LOG"
+}
+
+cap_log_loop() {
+    while :; do
+        for lf in "$RTSPLOG" "$LOG"; do
+            if [ -f "$lf" ] && [ "$(wc -c < "$lf" 2>/dev/null || echo 0)" -gt 65536 ]; then
+                # Trim IN PLACE (keep the inode): ak_rtsp holds its stdout fd with O_APPEND,
+                # so a mv would leave the writers on a deleted inode, the visible log frozen
+                # and the unlinked file growing in RAM.
+                tail -c 16384 "$lf" > "$lf.trim" && cat "$lf.trim" > "$lf" && rm -f "$lf.trim"
+            fi
+        done
+        sleep 30
+    done
+}
+
+start_daemons() {
+    [ -x /usr/bin/ws03-motor ] && ! pidof ws03-motor >/dev/null 2>&1 && (/usr/bin/ws03-motor daemon --conf /etc/ws03.conf >/dev/null 2>&1 &)
+    [ -x /usr/bin/ws03-buttond ] && ! pidof ws03-buttond >/dev/null 2>&1 && (/usr/bin/ws03-buttond >/dev/null 2>&1 &)
+    [ -x /etc/init.d/S85ws03httpd ] && /etc/init.d/S85ws03httpd start >/dev/null 2>&1
+    [ -x /usr/bin/ws03-onvif ] && ! pidof ws03-onvif >/dev/null 2>&1 && (/usr/bin/ws03-onvif -I wlan0 -p 8000 -d 3702 -c 8091 >/dev/null 2>&1 &)
+}
+
+start_rtsp_supervisor() {
+    # load_anyka loads the video modules only when it found a sensor module
+    # (a package one, or the board's from /local_only). Without them ak_rtsp
+    # has nothing to open, so it is not started in a restart loop.
+    if ! grep -q '^ak_venc_bridge ' /proc/modules; then
+        echo "ws03: video modules not loaded (no sensor module), ak_rtsp not started" >> "$LOG"
+        return 0
+    fi
+    # Factory ISP tuning has no compliant replacement. Stage 9-C5 keeps that
+    # one file in /local_only only. Older images copied it to /ak/sensor_isp.conf.
+    if [ -f /local_only/sensor_isp.conf ]; then
+        cp /local_only/sensor_isp.conf /tmp/sensor_isp.conf
+    elif [ -f /ak/sensor_isp.conf ]; then
+        cp /ak/sensor_isp.conf /tmp/sensor_isp.conf
+    fi
+    (
+        echo $$ > "$SUPPID"
+        cd /tmp || exit 1
+        while :; do
+            /ak/ak_rtsp >> "$RTSPLOG" 2>&1 &
+            RPID=$!
+            ( sleep 3 && [ -x /usr/bin/ws03ctl ] && /usr/bin/ws03ctl apply >/dev/null 2>&1 ) &
+            wait "$RPID"
+            echo "ak_rtsp exited ($?), restarting in 2 s" >> "$RTSPLOG"
+            sleep 2
+        done
+    ) &
+}
+
+start() {
+    # Console marker: return/tools/stage7r.sh and stage7dry.sh wait for exactly this line
+    # (stdout of rcS = serial console). Also kept in the log.
+    echo "Starting WS03 OpenIPC services"
+    echo "Starting WS03 OpenIPC services" >> "$LOG"
+    (
+        cap_log_loop &
+        # --- Wi-Fi: wait for the interface ---
+        for i in 1 2 3 4 5 6 7 8 9 10; do
+            [ -e /sys/class/net/wlan0 ] && break
+            sleep 1
+        done
+        if [ -e /sys/class/net/wlan0 ] && ! pidof wpa_supplicant >/dev/null 2>&1; then
+            if has_ssid /etc/wpa_supplicant.conf; then
+                echo "ws03: using saved Wi-Fi from flash" >> "$LOG"
+            else
+                echo "ws03: no saved Wi-Fi in flash, reading SD" >> "$LOG"
+                import_sd_wifi
+            fi
+            if has_ssid /etc/wpa_supplicant.conf; then
+                start_sta
+            else
+                echo "ws03: no Wi-Fi config in flash or on the SD card" >> "$LOG"
+            fi
+        fi
+        start_daemons
+        start_rtsp_supervisor
+    ) >> "$LOG" 2>&1 &
+}
+
+stop() {
+    [ -f "$SUPPID" ] && kill "$(cat "$SUPPID")" 2>/dev/null && rm -f "$SUPPID"
+    killall ak_rtsp ws03-onvif ws03-buttond ws03-motor 2>/dev/null
+    [ -x /usr/bin/ws03-audio ] && /usr/bin/ws03-audio amp off >/dev/null 2>&1
+}
+
+case "$1" in
+    start) start ;;
+    stop) stop ;;
+    restart) stop; sleep 1; start ;;
+    wifi-apply) wifi_apply ;;
+    rtsp-restart) killall ak_rtsp 2>/dev/null ;;
+    *) echo "Usage: $0 {start|stop|restart|wifi-apply|rtsp-restart}"; exit 1 ;;
+esac

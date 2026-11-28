@@ -5,3 +5,6 @@ BR2_PACKAGE_OPENIPC_NFS_ROOT:package/openipc-nfs-root/overlay
 # overlay so a majestic-free image carries no license for software it does
 # not have -- both gates key on the files' presence.
 BR2_PACKAGE_MAJESTIC:package/majestic/overlay
+# WS03 panel, init scripts, and the dropbear script without blank-password -B.
+# Applied after the shared overlay, which is the one that ships -B.
+BR2_PACKAGE_WS03_USERLAND:package/ws03-userland/overlay

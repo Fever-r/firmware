@@ -1,0 +1,9 @@
+WS03 placeholders. This image does not include, and must not be given,
+files extracted from a camera:
+
+- sensor module (factory name sensor_sc3b2aq.ko; the module self-identifies
+  as sc4336, chip id 0xdc42). No source. load_anyka will not start video.
+- ISP tuning conf. No source. S95ws03 does not invent one.
+- ak_saradc.ko. No AV130 driver in this tree.
+- ak_pwm_char.ko. No driver in this tree.
+- ws03-motor, ws03-led, ws03-buttond, ws03-audio. Not in this package.
