@@ -8,6 +8,13 @@
 
 vendor=$(ipcinfo -v)
 
+# A board that has a sensor, or parts, this package does not ship can say how
+# to load them here instead of replacing this script. The file may define
+#   board_sensor <name>   load the module for sensor <name>; return 1 if it
+#                         has none (the sensor is then reported as unknown)
+#   board_modules         load further modules, after the video modules
+[ -r /usr/share/openipc/anyka-board.sh ] && . /usr/share/openipc/anyka-board.sh
+
 log_vendor() {
 	logger -s -p daemon.info -t "${vendor:-anyka}" "$1"
 }
@@ -43,7 +50,7 @@ load_sensor() {
 			load sensor_sc3332
 			;;
 		*)
-			return 1
+			command -v board_sensor >/dev/null 2>&1 && board_sensor "$1"
 			;;
 	esac
 }
@@ -74,6 +81,8 @@ insert_ko() {
 
 	load ak_venc_adapter
 	load ak_venc_bridge
+	command -v board_modules >/dev/null 2>&1 && board_modules
+	return 0
 }
 
 remove_ko() {
