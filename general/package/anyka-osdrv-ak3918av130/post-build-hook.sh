@@ -8,6 +8,9 @@
 # for S35modules to load first. Without ak_hcd there, a USB radio -- the
 # Yoton WS03's only network, OpenIPC/firmware#2962 -- was not on the bus yet
 # when S40network looked for it. modprobe brings in usbcore with it.
+# mmc_block, the kernel's own, comes after ak_mci: ak_mci depends on
+# mmc_core alone, so nothing pulls mmc_block in and /dev/mmcblk0 -- what
+# the SD card's automount watches for -- never appears.
 #
 # general/overlay/etc/modules is shared by every SoC, so the entries are
 # appended here, only for the images that select this package. The hook must
@@ -23,7 +26,7 @@ if [ ! -f "${MODULES}" ]; then
 	exit 1
 fi
 
-for mod in ak_eth ak_mci ak_hcd; do
+for mod in ak_eth ak_mci mmc_block ak_hcd; do
 	if ! grep -qx "${mod}" "${MODULES}"; then
 		printf '%s\n' "${mod}" >> "${MODULES}"
 	fi
