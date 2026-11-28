@@ -63,9 +63,9 @@ define WS03_USERLAND_BUILD_CMDS
 		-o $(@D)/webui/ws03-ctrl $(@D)/webui/ws03_ctrl.c; \
 	$(TARGET_CC) -mcpu=arm926ej-s -Os -Wall -Wextra -Werror \
 		-o $(@D)/webui/ws03-onvif $(@D)/webui/ws03_onvif.c
-	$(KERNEL_MAKE_ENV) $(MAKE) -C $(LINUX_DIR) \
+	$(LINUX_MAKE_ENV) $(MAKE) -C $(LINUX_DIR) $(LINUX_MAKE_FLAGS) \
 		KBUILD_EXTRA_SYMBOLS=$(@D)/sensor_sc4336/ak_i2c.symvers \
-		M=$(@D)/sensor_sc4336 modules
+		PWD=$(@D)/sensor_sc4336 M=$(@D)/sensor_sc4336 modules
 endef
 
 define WS03_USERLAND_INSTALL_TARGET_CMDS
