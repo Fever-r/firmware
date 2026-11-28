@@ -1,0 +1,17 @@
+sensor_sc4336: GPL-2.0 driver for the Yoton WS03's SmartSens SC4336.
+
+Built here, in the WS03 userland package, against this build's own kernel
+tree (output/build/linux-custom), so the module's vermagic is the one the
+image's kernel reports and it loads with insmod/modprobe.
+
+Files: sc4336.c, sc4336_ae.h, sc4336_i2c.h, sc4336_regs.h, Kbuild.
+ak_i2c.symvers names the one symbol ak_i2c exports rather than vmlinux
+(ak_i2c_xfer_in_irqctx); CONFIG_MODVERSIONS is off, so its CRC is 0.
+
+Licence: GPL-2.0 only. The copyright and licence headers of the sources
+this driver derives from (Anyka sc3332.c, Rockchip sc4336.c, Ingenic T31
+sc4336.c) are kept in sc4336.c; register values live in sc4336_regs.h
+under the Rockchip copyright.
+
+Not shipped from a camera: no factory .ko, no ISP tuning file. The
+installed module is /lib/modules/<kver>/anyka/sensor_sc4336.ko.

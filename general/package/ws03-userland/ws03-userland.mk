@@ -11,8 +11,10 @@
 
 WS03_USERLAND_SITE = $(WS03_USERLAND_PKGDIR)/src
 WS03_USERLAND_SITE_METHOD = local
-WS03_USERLAND_LICENSE = MIT
-WS03_USERLAND_LICENSE_FILES = ak_rtsp/LICENSE webui/LICENSE
+# The userland is MIT; sensor_sc4336 is the project's GPL-2.0 driver.
+WS03_USERLAND_LICENSE = MIT, GPL-2.0
+WS03_USERLAND_LICENSE_FILES = ak_rtsp/LICENSE webui/LICENSE \
+	sensor_sc4336/sc4336.c
 
 WS03_USERLAND_DEPENDENCIES = anyka-osdrv-ak3918av130
 
@@ -61,6 +63,9 @@ define WS03_USERLAND_BUILD_CMDS
 		-o $(@D)/webui/ws03-ctrl $(@D)/webui/ws03_ctrl.c; \
 	$(TARGET_CC) -mcpu=arm926ej-s -Os -Wall -Wextra -Werror \
 		-o $(@D)/webui/ws03-onvif $(@D)/webui/ws03_onvif.c
+	$(KERNEL_MAKE_ENV) $(MAKE) -C $(LINUX_DIR) \
+		KBUILD_EXTRA_SYMBOLS=$(@D)/sensor_sc4336/ak_i2c.symvers \
+		M=$(@D)/sensor_sc4336 modules
 endef
 
 define WS03_USERLAND_INSTALL_TARGET_CMDS
@@ -69,6 +74,9 @@ define WS03_USERLAND_INSTALL_TARGET_CMDS
 	ln -sf /usr/bin/ak_rtsp $(TARGET_DIR)/ak/ak_rtsp
 	$(INSTALL) -m 0755 -D $(@D)/webui/ws03-ctrl $(TARGET_DIR)/usr/bin/ws03-ctrl
 	$(INSTALL) -m 0755 -D $(@D)/webui/ws03-onvif $(TARGET_DIR)/usr/bin/ws03-onvif
+	$(INSTALL) -m 0755 -d $(TARGET_DIR)/lib/modules/$(LINUX_VERSION_PROBED)/anyka
+	$(INSTALL) -m 0644 $(@D)/sensor_sc4336/sensor_sc4336.ko \
+		$(TARGET_DIR)/lib/modules/$(LINUX_VERSION_PROBED)/anyka/
 endef
 
 # Shell, HTML and the placeholder note are applied by late-overlays.list,

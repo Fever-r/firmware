@@ -10,6 +10,8 @@ vendor=$(ipcinfo -v)
 
 # A board that has a sensor, or parts, this package does not ship can say how
 # to load them here instead of replacing this script. The file may define
+#   board_ak_isp          load ak_isp, with the parameters the board's sensor
+#                         needs (called where ak_isp would be loaded)
 #   board_sensor <name>   load the module for sensor <name>; return 1 if it
 #                         has none (the sensor is then reported as unknown)
 #   board_modules         load further modules, after the video modules
@@ -65,7 +67,11 @@ insert_ko() {
 	load ak_uio
 	load ak_hcd
 
-	load ak_isp
+	if command -v board_ak_isp >/dev/null 2>&1; then
+		board_ak_isp
+	else
+		load ak_isp
+	fi
 	SENSOR=$(fw_printenv -n sensor 2>/dev/null)
 	if [ -n "${SENSOR}" ]; then
 		log_vendor "Get data from environment and set SENSOR as ${SENSOR}"
